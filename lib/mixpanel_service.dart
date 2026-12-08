@@ -50,6 +50,17 @@ class MixpanelService {
     }
   }
 
+  /// Tags every later event from this device with the redeem code it
+  /// used. The Mixpanel SDK keeps super properties across launches, so
+  /// this only needs calling once, when the code is redeemed.
+  void tagRedeemCode(String code) {
+    try {
+      _mixpanel?.registerSuperProperties({'redeem_code': code});
+    } catch (e) {
+      // Silent fail — never crash the app over analytics
+    }
+  }
+
   void identify(String userId) {
     try {
       _mixpanel?.identify(userId);

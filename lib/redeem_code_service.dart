@@ -272,9 +272,11 @@ class RedeemCodeService {
 
     _markUsed(digitsOnly); // fire-and-forget, does not block success
 
+    MixpanelService.instance.tagRedeemCode(digitsOnly);
     MixpanelService.instance.track(
       'redeem_code_success',
       properties: {
+        'redeem_code': digitsOnly,
         'app_name': 'SP',
         'access_days': check.accessDays ?? 'lifetime',
       },
