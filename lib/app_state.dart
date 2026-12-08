@@ -707,6 +707,14 @@ class AppState {
         : null;
     isRedeemedAccess = json['isRedeemedAccess'] ?? false;
     redeemAccessDays = json['redeemAccessDays'] as int?;
+    // Codes redeemed before 1.18.2 were saved as 7-day access no matter what
+    // rules they carried. 1.18.2+ always saves redeemAccessDays with a timed
+    // code, so redeemed + sevenDay + no length = one of those. Make it lifetime.
+    if (isRedeemedAccess &&
+        redeemAccessDays == null &&
+        purchaseType == PurchaseType.sevenDay) {
+      purchaseType = PurchaseType.lifetime;
+    }
     trialStarted = json['trialStarted'] ?? false;
     fsmeEnabled = json['fsmeEnabled'] ?? true;
     hasSeenRenewalExplainer = json['hasSeenRenewalExplainer'] ?? false;
