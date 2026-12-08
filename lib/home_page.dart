@@ -684,20 +684,32 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       child: Container(
         height: 95,
         padding: const EdgeInsets.all(10),
+        // Locked (nothing earned yet) uses the same grey styling as a
+        // locked _buildTrophyCard, so it doesn't read as half-earned.
         decoration: BoxDecoration(
-          color: const Color(0xFFFFFBF0),
+          color: earnedSlots.isEmpty
+              ? const Color(0xFFF5F5F5)
+              : const Color(0xFFFFFBF0),
           borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: const Color(0xFFE8D5A0)),
+          border: Border.all(
+            color: earnedSlots.isEmpty
+                ? const Color(0xFFDDDDDD)
+                : const Color(0xFFE8D5A0),
+          ),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
             Text(
               title,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 10,
-                fontWeight: FontWeight.w600,
-                color: _goldText,
+                fontWeight: earnedSlots.isEmpty
+                    ? FontWeight.normal
+                    : FontWeight.w600,
+                color: earnedSlots.isEmpty
+                    ? const Color(0xFFAAAAAA)
+                    : _goldText,
                 letterSpacing: 0.5,
               ),
             ),

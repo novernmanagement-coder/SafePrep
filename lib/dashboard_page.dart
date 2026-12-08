@@ -28,12 +28,33 @@ class _DashboardPageState extends State<DashboardPage> {
   int _lastFactIndex = -1;
   String _currentFact = '';
 
+  // ── Progressive dashboard (first-visit flow) ────────────────────────
+  // Users who skipped the assessment don't get hit with all 8 category
+  // panels at once. First visit shows one big recommended start button
+  // plus a small "choose my own" option. Choosing their own swaps both
+  // buttons for a plain, light list of the 8 categories. Once a
+  // category has been studied, it graduates from the list to a full
+  // panel. Assessment-takers always get the full 8-panel dashboard.
+  bool _choosingOwnStart = false;
+
+  static const String _recommendedStart = 'Time & Temperature';
+  static const Color _gold = Color(0xFFFBBF24);
+  static const Color _panelBlue = Color(0xFF4DA3FF);
+
   // Dashboard IS the dashboardStudy cluster, so its FsmeHelpBox opens
   // that cluster's explanation directly.
   static const List<String> _fsmeHelpMessages = [
     "Every category, your scores, what's mastered — it's all here.",
     "Pulsing cards mean study this next. Not broken, just insistent.",
     "Tap me — I'll 'splain what this whole thing is for.",
+  ];
+
+  // First-visit (welcome mode) FSME line — replaces the normal rotating
+  // dashboard messages until the first category is studied.
+  static const List<String> _fsmeWelcomeMessages = [
+    "Hey buddy, you and I are going to be great friends (unlike that girl "
+        "who said \"I'll call ya\"... she never does). Just tap a button "
+        "and the show will begin.",
   ];
 
   void _openDashboardExplanation() {
@@ -81,6 +102,32 @@ class _DashboardPageState extends State<DashboardPage> {
     return values.reduce((a, b) => a + b) ~/ values.length;
   }
 
+  // ── Progressive-mode helpers ────────────────────────────────────────
+
+  /// For the progressive dashboard, a category counts as studied only
+  /// once a quiz has been taken in it — just opening/reading the study
+  /// content doesn't promote it from the list to a panel.
+  bool _isStudied(String category) =>
+      _state.categoryQuizScores.containsKey(category) ||
+      _state.masteredCategories.contains(category);
+
+  /// Took the assessment = has a baseline result. Those users get the
+  /// classic full dashboard, since their results already give them
+  /// direction.
+  bool get _tookAssessment => _state.baselineResult != null;
+
+  /// Progressive mode runs until every category has been studied —
+  /// after that, the dashboard is identical to the classic layout.
+  bool get _progressiveMode =>
+      !_tookAssessment && categoryOrder.any((c) => !_isStudied(c));
+
+  bool get _nothingStudiedYet => categoryOrder.every((c) => !_isStudied(c));
+
+  /// First time through (no assessment, nothing studied): the dashboard
+  /// shows only the start buttons (or the choose-own list) — no summary
+  /// cards, no Study Categories header, no 60-Second Refresh.
+  bool get _welcomeMode => _progressiveMode && _nothingStudiedYet;
+
   @override
   void initState() {
     super.initState();
@@ -123,6 +170,10 @@ class _DashboardPageState extends State<DashboardPage> {
         'app_name': 'SP',
         'readiness_score': readiness,
         'days_remaining': _state.daysRemaining,
+        'dashboard_mode': _progressiveMode
+            ? (_nothingStudiedYet ? 'progressive_start' : 'progressive')
+            : 'full',
+        'studied_count': categoryOrder.where(_isStudied).length,
       },
     );
 
@@ -144,6 +195,7 @@ class _DashboardPageState extends State<DashboardPage> {
 
   Future<void> _loadFacts() async {
     final facts = await FactLoader.loadAll();
+    if (!mounted) return;
     setState(() {
       _facts = facts;
       if (facts.isNotEmpty) _currentFact = facts[0].fact;
@@ -270,10 +322,17 @@ class _DashboardPageState extends State<DashboardPage> {
       overallColor = _scoreColor(latest);
     }
 
-    final currPct = _state.getOverallCurriculumPercent();
+    // Curriculum card uses the same "studied = quiz taken" rule as the
+    // progressive dashboard, so its numbers match the panels shown.
+    // Same weighting as AppState.getOverallCurriculumPercent():
+    // mastered = 100, studied-but-not-mastered = 50.
     final masteredCount = _state.masteredCategories.length;
     final totalCount = AppState.allCategories.length;
-    final studiedCount = _state.studiedCategories.length;
+    final studiedCount = categoryOrder.where(_isStudied).length;
+    final studiedOnly = studiedCount - masteredCount;
+    final currPct = totalCount == 0
+        ? 0
+        : ((masteredCount * 100) + (studiedOnly * 50)) ~/ totalCount;
 
     return IntrinsicHeight(
       child: Row(
@@ -285,7 +344,7 @@ class _DashboardPageState extends State<DashboardPage> {
               decoration: BoxDecoration(
                 color: const Color(0xFF1A1A1A),
                 borderRadius: BorderRadius.circular(6),
-                border: Border.all(color: const Color(0xFF4DA3FF), width: 4),
+                border: Border.all(color: _panelBlue, width: 4),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -294,7 +353,7 @@ class _DashboardPageState extends State<DashboardPage> {
                   const Text(
                     'OVERALL SCORE PROGRESS',
                     style: TextStyle(
-                      color: Color(0xFF4DA3FF),
+                      color: _panelBlue,
                       fontSize: 10,
                       fontWeight: FontWeight.w600,
                     ),
@@ -309,10 +368,7 @@ class _DashboardPageState extends State<DashboardPage> {
                   ),
                   Text(
                     deltaText,
-                    style: const TextStyle(
-                      color: Color(0xFF4DA3FF),
-                      fontSize: 10,
-                    ),
+                    style: const TextStyle(color: _panelBlue, fontSize: 10),
                   ),
                   Text(
                     baselineText,
@@ -332,7 +388,7 @@ class _DashboardPageState extends State<DashboardPage> {
               decoration: BoxDecoration(
                 color: const Color(0xFF1A1A1A),
                 borderRadius: BorderRadius.circular(6),
-                border: Border.all(color: const Color(0xFF4DA3FF), width: 4),
+                border: Border.all(color: _panelBlue, width: 4),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -341,7 +397,7 @@ class _DashboardPageState extends State<DashboardPage> {
                   const Text(
                     'CURRICULUM PROGRESS',
                     style: TextStyle(
-                      color: Color(0xFF4DA3FF),
+                      color: _panelBlue,
                       fontSize: 10,
                       fontWeight: FontWeight.w600,
                     ),
@@ -349,19 +405,14 @@ class _DashboardPageState extends State<DashboardPage> {
                   Text(
                     '$currPct%',
                     style: TextStyle(
-                      color: currPct == 100
-                          ? AppColors.scoreBand4
-                          : const Color(0xFF4DA3FF),
+                      color: currPct == 100 ? AppColors.scoreBand4 : _panelBlue,
                       fontSize: 24,
                       fontWeight: FontWeight.bold,
                     ),
                   ),
                   Text(
                     '$masteredCount of $totalCount categories',
-                    style: const TextStyle(
-                      color: Color(0xFF4DA3FF),
-                      fontSize: 10,
-                    ),
+                    style: const TextStyle(color: _panelBlue, fontSize: 10),
                   ),
                   Text(
                     '$studiedCount studied',
@@ -395,11 +446,11 @@ class _DashboardPageState extends State<DashboardPage> {
         decoration: BoxDecoration(
           color: const Color(0xFF1A1A1A),
           borderRadius: BorderRadius.circular(6),
-          border: Border.all(color: const Color(0xFF4DA3FF), width: 4),
+          border: Border.all(color: _panelBlue, width: 4),
           boxShadow: (pulseFast || pulseSlow)
               ? [
                   BoxShadow(
-                    color: const Color(0xFF4DA3FF).withValues(alpha: 0.5),
+                    color: _panelBlue.withValues(alpha: 0.5),
                     blurRadius: pulseFast ? 18 : 14,
                     spreadRadius: pulseFast ? 4 : 3,
                   ),
@@ -413,7 +464,7 @@ class _DashboardPageState extends State<DashboardPage> {
             Text(
               category.toUpperCase(),
               style: const TextStyle(
-                color: Color(0xFF4DA3FF),
+                color: _panelBlue,
                 fontSize: 11,
                 fontWeight: FontWeight.w600,
               ),
@@ -445,7 +496,7 @@ class _DashboardPageState extends State<DashboardPage> {
               child: ElevatedButton(
                 onPressed: () => _goToStudy(category),
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFF4DA3FF),
+                  backgroundColor: _panelBlue,
                   foregroundColor: Colors.white,
                   padding: EdgeInsets.zero,
                   shape: RoundedRectangleBorder(
@@ -464,14 +515,228 @@ class _DashboardPageState extends State<DashboardPage> {
     );
   }
 
-  Widget _buildStudyGrid() {
+  /// Entry point for the Study Categories section. Picks between the
+  /// classic full grid and the progressive (first-visit) flow.
+  Widget _buildStudySection() {
+    if (!_progressiveMode) {
+      // Classic: every non-mastered category gets a panel.
+      final mastered = _state.masteredCategories;
+      final panels = categoryOrder.where((c) => !mastered.contains(c)).toList();
+      return _buildPanelGrid(panels);
+    }
+
+    // Nothing studied yet — welcome buttons, or the plain list if they
+    // chose to pick their own.
+    if (_nothingStudiedYet) {
+      return _choosingOwnStart ? _buildChooseOwnList() : _buildStartChoice();
+    }
+
+    // In progress — studied categories as panels (canonical order, no
+    // gaps, fact card filling the slot right after the last panel on
+    // odd counts), unstudied ones as a light list underneath.
     final mastered = _state.masteredCategories;
-    final studyCategories = categoryOrder
-        .where((c) => !mastered.contains(c))
+    final panels = categoryOrder
+        .where((c) => _isStudied(c) && !mastered.contains(c))
         .toList();
+    final unstudied = categoryOrder.where((c) => !_isStudied(c)).toList();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (panels.isNotEmpty) _buildPanelGrid(panels),
+        if (unstudied.isNotEmpty) ...[
+          const SizedBox(height: 16),
+          const Text(
+            'Pick your next category',
+            style: TextStyle(color: Color(0xFF8A8A8A), fontSize: 11),
+          ),
+          const SizedBox(height: 6),
+          _buildCategoryList(unstudied, source: 'dashboard_list'),
+        ],
+      ],
+    );
+  }
+
+  /// First visit: big blue gold-trimmed recommended button, small
+  /// outlined "choose my own" button underneath.
+  Widget _buildStartChoice() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Material(
+          color: AppColors.primaryButton,
+          borderRadius: BorderRadius.circular(10),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(10),
+            onTap: () {
+              MixpanelService.instance.track(
+                'dashboard_start_choice',
+                properties: {
+                  'app_name': 'SP',
+                  'choice': 'recommended',
+                  'category': _recommendedStart,
+                },
+              );
+              _goToStudy(_recommendedStart);
+            },
+            child: Container(
+              padding: const EdgeInsets.symmetric(vertical: 18, horizontal: 16),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: _gold, width: 3),
+              ),
+              child: const Column(
+                spacing: 4,
+                children: [
+                  Text(
+                    'Recommended starting point:',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                  Text(
+                    'Time & Temperature',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 20,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  Text(
+                    'Covers the most curriculum content.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: _gold,
+                      fontSize: 12,
+                      fontStyle: FontStyle.italic,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 14),
+        Center(
+          child: SizedBox(
+            height: 44,
+            child: OutlinedButton(
+              onPressed: () {
+                MixpanelService.instance.track(
+                  'dashboard_start_choice',
+                  properties: {'app_name': 'SP', 'choice': 'choose_own'},
+                );
+                setState(() => _choosingOwnStart = true);
+              },
+              style: OutlinedButton.styleFrom(
+                foregroundColor: _panelBlue,
+                side: const BorderSide(color: _panelBlue, width: 1),
+                padding: const EdgeInsets.symmetric(horizontal: 18),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(8),
+                ),
+              ),
+              child: const Text(
+                "I'll choose my own category to start",
+                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// "Choose my own" view: both buttons gone, plain list of all 8,
+  /// with a small Back in case they change their mind.
+  Widget _buildChooseOwnList() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton(
+            onPressed: () => setState(() => _choosingOwnStart = false),
+            style: TextButton.styleFrom(
+              foregroundColor: _panelBlue,
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              minimumSize: const Size(44, 36),
+            ),
+            child: const Text('← Back', style: TextStyle(fontSize: 12)),
+          ),
+        ),
+        const SizedBox(height: 4),
+        _buildCategoryList(categoryOrder, source: 'dashboard_choose_own'),
+      ],
+    );
+  }
+
+  /// Light, low-weight list — small text, but full-width rows at a
+  /// comfortable tap height (44pt, Apple's minimum).
+  Widget _buildCategoryList(List<String> categories, {required String source}) {
+    return Container(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: const Color(0xFF2C2C2C)),
+      ),
+      child: Column(
+        children: [
+          for (int i = 0; i < categories.length; i++) ...[
+            InkWell(
+              onTap: () {
+                MixpanelService.instance.track(
+                  'dashboard_list_category_tapped',
+                  properties: {
+                    'app_name': 'SP',
+                    'category': categories[i],
+                    'source': source,
+                  },
+                );
+                _goToStudy(categories[i]);
+              },
+              child: Container(
+                constraints: const BoxConstraints(minHeight: 44),
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                alignment: Alignment.centerLeft,
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        categories[i],
+                        style: const TextStyle(
+                          color: Color(0xFFE0E0E0),
+                          fontSize: 12,
+                        ),
+                      ),
+                    ),
+                    const Text(
+                      '›',
+                      style: TextStyle(color: _panelBlue, fontSize: 16),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            if (i < categories.length - 1)
+              const Divider(height: 1, color: Color(0xFF2C2C2C)),
+          ],
+        ],
+      ),
+    );
+  }
+
+  /// 2-wide panel grid. Panels are built from whatever list is passed
+  /// in (order preserved, no gaps). On an odd count, the "Did you
+  /// know?" fact card fills the empty slot right after the last panel.
+  Widget _buildPanelGrid(List<String> panels) {
+    if (panels.isEmpty) return const SizedBox();
 
     final failingCategories =
-        studyCategories
+        panels
             .where(
               (c) =>
                   _state.hasScoreForCategory(c) &&
@@ -484,7 +749,7 @@ class _DashboardPageState extends State<DashboardPage> {
                 .compareTo(_state.getCategoryScore(b)),
           );
 
-    final untestedCategories = studyCategories
+    final untestedCategories = panels
         .where((c) => !_state.hasScoreForCategory(c))
         .toList();
 
@@ -500,48 +765,42 @@ class _DashboardPageState extends State<DashboardPage> {
       pulseCategories = untestedCategories.take(2).toList();
     }
 
-    final needsFlipCard = studyCategories.length % 2 != 0;
+    Widget card(String c) => _buildCategoryCard(
+      c,
+      _state.getCategoryScore(c),
+      _state.getBaselineScore(c),
+      _state.hasScoreForCategory(c),
+      pulseCategories.isNotEmpty && pulseCategories[0] == c,
+      pulseCategories.length > 1 && pulseCategories[1] == c,
+    );
+
+    final needsFlipCard = panels.length % 2 != 0;
     final rows = <Widget>[];
 
-    for (int i = 0; i < studyCategories.length; i += 2) {
-      final cat1 = studyCategories[i];
-      final cat2 = i + 1 < studyCategories.length
-          ? studyCategories[i + 1]
-          : null;
+    for (int i = 0; i < panels.length; i += 2) {
+      final cat1 = panels[i];
+      final cat2 = i + 1 < panels.length ? panels[i + 1] : null;
 
       rows.add(
-        Row(
-          children: [
-            Expanded(
-              child: _buildCategoryCard(
-                cat1,
-                _state.getCategoryScore(cat1),
-                _state.getBaselineScore(cat1),
-                _state.hasScoreForCategory(cat1),
-                pulseCategories.isNotEmpty && pulseCategories[0] == cat1,
-                pulseCategories.length > 1 && pulseCategories[1] == cat1,
+        IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(child: card(cat1)),
+              const SizedBox(width: 12),
+              Expanded(
+                child: cat2 != null
+                    ? card(cat2)
+                    : needsFlipCard
+                    ? _buildFactCard()
+                    : const SizedBox(),
               ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: cat2 != null
-                  ? _buildCategoryCard(
-                      cat2,
-                      _state.getCategoryScore(cat2),
-                      _state.getBaselineScore(cat2),
-                      _state.hasScoreForCategory(cat2),
-                      pulseCategories.isNotEmpty && pulseCategories[0] == cat2,
-                      pulseCategories.length > 1 && pulseCategories[1] == cat2,
-                    )
-                  : needsFlipCard
-                  ? _buildFactCard()
-                  : const SizedBox(),
-            ),
-          ],
+            ],
+          ),
         ),
       );
 
-      if (i + 2 < studyCategories.length) rows.add(const SizedBox(height: 12));
+      if (i + 2 < panels.length) rows.add(const SizedBox(height: 12));
     }
 
     return Column(children: rows);
@@ -553,7 +812,7 @@ class _DashboardPageState extends State<DashboardPage> {
       decoration: BoxDecoration(
         color: const Color(0xFF0D1F33),
         borderRadius: BorderRadius.circular(6),
-        border: Border.all(color: const Color(0xFF4DA3FF), width: 2),
+        border: Border.all(color: _panelBlue, width: 2),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -562,7 +821,7 @@ class _DashboardPageState extends State<DashboardPage> {
           const Text(
             'DID YOU KNOW?',
             style: TextStyle(
-              color: Color(0xFF4DA3FF),
+              color: _panelBlue,
               fontSize: 10,
               fontWeight: FontWeight.w600,
             ),
@@ -605,10 +864,7 @@ class _DashboardPageState extends State<DashboardPage> {
                 ),
                 Text(
                   _masteredExpanded ? '▼' : '▶',
-                  style: const TextStyle(
-                    color: Color(0xFF4DA3FF),
-                    fontSize: 12,
-                  ),
+                  style: const TextStyle(color: _panelBlue, fontSize: 12),
                 ),
               ],
             ),
@@ -663,7 +919,7 @@ class _DashboardPageState extends State<DashboardPage> {
           Text(
             category.toUpperCase(),
             style: const TextStyle(
-              color: Color(0xFF4DA3FF),
+              color: _panelBlue,
               fontSize: 11,
               fontWeight: FontWeight.w600,
             ),
@@ -724,7 +980,9 @@ class _DashboardPageState extends State<DashboardPage> {
                   children: [
                     _buildHeader(),
                     FsmeHelpBox(
-                      messages: _fsmeHelpMessages,
+                      messages: _welcomeMode
+                          ? _fsmeWelcomeMessages
+                          : _fsmeHelpMessages,
                       onTap: _openDashboardExplanation,
                       enabled: _state.fsmeEnabled,
                     ),
@@ -754,77 +1012,82 @@ class _DashboardPageState extends State<DashboardPage> {
                               const Divider(color: Color(0xFF2C2C2C)),
                             ],
                           ),
-                          _buildSummaryCards(),
-                          const Divider(color: Color(0xFF2C2C2C)),
-                          Column(
-                            spacing: 0,
-                            children: [
-                              GestureDetector(
-                                onTap: () => setState(
-                                  () => _studyCategoriesExpanded =
-                                      !_studyCategoriesExpanded,
-                                ),
-                                child: Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    vertical: 4,
+                          if (_welcomeMode)
+                            _buildStudySection()
+                          else ...[
+                            _buildSummaryCards(),
+                            const Divider(color: Color(0xFF2C2C2C)),
+                            Column(
+                              spacing: 0,
+                              children: [
+                                GestureDetector(
+                                  onTap: () => setState(
+                                    () => _studyCategoriesExpanded =
+                                        !_studyCategoriesExpanded,
                                   ),
-                                  child: Row(
-                                    children: [
-                                      const Expanded(
-                                        child: Text(
-                                          'Study Categories',
-                                          style: TextStyle(
-                                            color: Color(0xFFE0E0E0),
-                                            fontSize: 14,
-                                            fontWeight: FontWeight.w600,
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      vertical: 4,
+                                    ),
+                                    child: Row(
+                                      children: [
+                                        const Expanded(
+                                          child: Text(
+                                            'Study Categories',
+                                            style: TextStyle(
+                                              color: Color(0xFFE0E0E0),
+                                              fontSize: 14,
+                                              fontWeight: FontWeight.w600,
+                                            ),
                                           ),
                                         ),
-                                      ),
-                                      Text(
-                                        _studyCategoriesExpanded ? '▼' : '▶',
-                                        style: const TextStyle(
-                                          color: Color(0xFF4DA3FF),
-                                          fontSize: 12,
+                                        Text(
+                                          _studyCategoriesExpanded ? '▼' : '▶',
+                                          style: const TextStyle(
+                                            color: _panelBlue,
+                                            fontSize: 12,
+                                          ),
                                         ),
-                                      ),
-                                    ],
+                                      ],
+                                    ),
                                   ),
                                 ),
-                              ),
-                              if (_studyCategoriesExpanded) ...[
-                                const SizedBox(height: 12),
-                                _buildStudyGrid(),
+                                if (_studyCategoriesExpanded) ...[
+                                  const SizedBox(height: 12),
+                                  _buildStudySection(),
+                                ],
                               ],
-                            ],
-                          ),
-                          _buildMasteredSection(),
+                            ),
+                            _buildMasteredSection(),
+                          ],
                         ],
                       ),
                     ),
-                    SizedBox(
-                      width: 280,
-                      height: AppSizes.primaryButtonHeight,
-                      child: ElevatedButton(
-                        onPressed: () => Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (_) => const SixtySecondRefreshPage(
-                              returnTo: SixtySecondReturnTo.dashboard,
+                    if (!_welcomeMode)
+                      SizedBox(
+                        width: 280,
+                        height: AppSizes.primaryButtonHeight,
+                        child: ElevatedButton(
+                          onPressed: () => Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => const SixtySecondRefreshPage(
+                                returnTo: SixtySecondReturnTo.dashboard,
+                              ),
                             ),
                           ),
-                        ),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: AppColors.primaryButton,
-                          foregroundColor: Colors.white,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(
-                              AppSizes.buttonCornerRadius,
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: AppColors.primaryButton,
+                            foregroundColor: Colors.white,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(
+                                AppSizes.buttonCornerRadius,
+                              ),
                             ),
                           ),
+                          child: const Text('⏱ 60-Second Refresh'),
                         ),
-                        child: const Text('⏱ 60-Second Refresh'),
                       ),
-                    ),
                     const SizedBox(height: 12),
                   ],
                 ),
